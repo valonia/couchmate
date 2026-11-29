@@ -281,6 +281,9 @@ while the user is still moving, `refresh` (s) loads again. These names are also 
 
 Any other name is passed on as it is. A programme is `{ title, description, start, end }` with times in
 seconds (Unix), and `recording: true` when your plugin records it (bind it in your guide view, e.g. a REC badge).
+`recordable: true` says you can record it: in the apps' own guides (the favourite channels), holding OK on it
+opens your view `record` with `{ channel, start, end }` – book or cancel there and answer with a short notice
+whose OK closes it (`{ back: true }`).
 At a reminder's start time the server switches everyone to that channel.
 
 The IPTV plugin's [views.mjs](iptv/views.mjs) builds Live TV (groups │ channels │ guide), Movies, Series and

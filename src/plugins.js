@@ -691,8 +691,9 @@ export class PluginHost {
     return (Array.isArray(list) ? list : [])
       .map((e) => ({
         title: clean(e?.title, 200), description: clean(e?.description, 1000) || null, start: Math.floor(Number(e?.start)) || 0, end: Math.floor(Number(e?.end)) || 0,
-        // The plugin records it (shown as "REC" in its guide view).
+        // The plugin records it ("REC"), and can record it: holding OK opens its view "record".
         ...(e?.recording === true ? { recording: true } : {}),
+        ...(e?.recordable === true ? { recordable: true } : {}),
       }))
       .filter((e) => e.title && e.end > e.start && !seen.has(e.start) && seen.add(e.start))
       .sort((a, b) => a.start - b.start)
