@@ -425,7 +425,8 @@ async function renderPlugins(main) {
       updates,
       h('div', { class: 'row' },
         p.settings.length ? h('button', { class: `btn small ${missing ? 'primary' : ''}`, onclick: openSettings }, icon('settings'), 'Settings') : null,
-        confirmBtn('Remove plugin', 'Click again to remove', async () => {
+        // Built in (comes with the server): it can be switched off, not removed.
+        p.core ? h('span', { class: 'muted', style: { fontSize: '13px' } }, 'Built in – switch it off to hide it') : confirmBtn('Remove plugin', 'Click again to remove', async () => {
           d = await api(`/plugins/${p.id}`, { method: 'DELETE' });
           toast(`${p.name} removed`);
           renderList();

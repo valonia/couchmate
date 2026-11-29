@@ -1,0 +1,12 @@
+{
+  "id": "home",
+  "name": "Home",
+  "version": "1.0.0",
+  "description": "Search, Favorites and History in the apps' menu – drawn by the server, so they change without updating the apps. Built into the server: it can be switched off (the entries disappear), not removed.",
+  "main": "index.mjs",
+  "core": true,
+  "provides": ["search", "favorites", "history"],
+  "repository": "valonia/couchmate-home",
+  "homepage": "https://github.com/valonia/couchmate-home",
+  "settings": []
+}

@@ -49,7 +49,7 @@ updateSecrets();
 const history = new History(path.join(cfg.dataDir, 'history.json'));
 const favorites = new Favorites(path.join(cfg.dataDir, 'favorites.json'));
 const reminders = new Reminders(path.join(cfg.dataDir, 'reminders.json'));
-const menuLayout = new MenuLayout(path.join(cfg.dataDir, 'menu.json'));
+const menuLayout = new MenuLayout(path.join(cfg.dataDir, 'menu.json'), { coreRoles: () => plugins.coreRoles() });
 const favoriteGroupOrder = new FavoriteGroupOrder(path.join(cfg.dataDir, 'favorite-groups.json'));
 const translator = new Translator(path.join(cfg.dataDir, 'translations.json'), {
   engine: null, // set below once the translation engine has started
@@ -61,6 +61,7 @@ createEngine({ dataDir: cfg.dataDir }).then((engine) => { translator.engine = en
 const roomApi = {};
 const plugins = new PluginHost({
   dir: path.join(cfg.dataDir, 'plugins'),
+  coreDir: path.join(ROOT, 'core-plugins'),
   stateFile: path.join(cfg.dataDir, 'plugins.json'),
   dataDir: path.join(cfg.dataDir, 'plugin-data'),
   cacheDir: cfg.cacheDir,
@@ -69,6 +70,15 @@ const plugins = new PluginHost({
 const streams = new Streams({ plugins });
 const room = new Room({ settings, plugins, streams, history, favorites, favoriteGroupOrder, reminders, translator, roomFile: path.join(cfg.dataDir, 'room.json') });
 Object.assign(roomApi, room.api());
+// What built-in plugins (core-plugins/) can use: the room's lists, search across all plugins and other plugins' data.
+plugins.coreApi = {
+  ...room.coreApi(),
+  search: (q, ctx = { lang: 'en' }) => searchAll(clean(q, 100), ctx),
+  data: (pluginId, name, params = {}, ctx = { lang: 'en' }) => (plugins.has(String(pluginId), 'data')
+    ? plugins.call(String(pluginId), 'data', [String(name), params, ctx], 30000)
+    : Promise.resolve(null)),
+  viewChanged: (pluginId) => room.broadcast({ type: 'view_changed', plugin: pluginId }),
+};
 
 plugins.onChange(() => {
   room.pluginsChanged();
@@ -185,7 +195,19 @@ const server = http.createServer(async (req, res) => {
 
     let m;
     if (p === '/api/auth') return json(res, 200, { ok: true, name: settings.get('serverName') || 'Couchmate' });
-    if (p === '/api/menu') return localized(res, url, menuLayout.apply(plugins.menu()));
+    if (p === '/api/menu') {
+      // Apps that can draw a plugin's search page say so (caps=search); it goes first, above the admin's order.
+      const caps = new Set(str(url.searchParams.get('caps')).split(','));
+      const search = caps.has('search') ? plugins.searchEntry() : null;
+      return localized(res, url, [...(search ? [search] : []), ...menuLayout.apply(plugins.menu())]);
+    }
+    // A plugin's own action from a view ({ call: 'name', params }): POST /api/call/<plugin>/<name> with the params.
+    if ((m = p.match(/^\/api\/call\/([a-z0-9_-]{1,64})\/([A-Za-z0-9_-]{1,32})$/)) && req.method === 'POST') {
+      if (!plugins.has(m[1], 'call')) return json(res, 404, { error: 'No such action' });
+      const params = Object.fromEntries(Object.entries((await readJson(req, 20_000)) || {}).map(([k, v]) => [String(k).slice(0, 64), str(v).slice(0, 2000)]).slice(0, 40));
+      const d = await plugins.call(m[1], 'call', [m[2], params, ctxOf(url)], 30000);
+      return localized(res, url, { ok: true, notice: d?.notice ?? null });
+    }
     // A view a plugin built from building blocks: /api/view/<plugin>/<view id>?<params>.
     if ((m = p.match(/^\/api\/view\/([a-z0-9_-]{1,64})\/([A-Za-z0-9_-]{1,32})$/))) {
       if (!plugins.has(m[1], 'view')) return json(res, 404, { error: 'No such view' });

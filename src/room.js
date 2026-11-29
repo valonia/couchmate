@@ -93,7 +93,7 @@ export class Room {
     }));
   }
   broadcastMembers() { this.broadcast({ type: 'members', members: this.members().map(({ id, name, device, watching }) => ({ id, name, device, watching })) }); }
-  broadcastFavorites() { this.broadcast(this.favoritesMsg()); }
+  broadcastFavorites() { this.broadcast(this.favoritesMsg()); this.plugins.emit('favorites', {}); }
   /** The favourites, each with the group it shows under (named by its plugin, or the usual one for its kind). */
   favoritesMsg() {
     // The order of the groups is the admin's (favoriteGroupOrder), else what the plugins suggest.
@@ -106,8 +106,8 @@ export class Room {
       }),
     };
   }
-  broadcastReminders() { this.broadcast({ type: 'reminders', reminders: this.reminders.list() }); }
-  broadcastHistory() { this.broadcast({ type: 'history_changed' }); }
+  broadcastReminders() { this.broadcast({ type: 'reminders', reminders: this.reminders.list() }); this.plugins.emit('reminders', {}); }
+  broadcastHistory() { this.broadcast({ type: 'history_changed' }); this.plugins.emit('history', {}); }
 
   everyoneWatches() { for (const o of this.clients.values()) if (o.name) o.watching = true; }
 
@@ -888,6 +888,25 @@ export class Room {
       },
       /** A short message to every app (api.t() text is translated per device). */
       notify: (text) => this.broadcast({ type: 'notice', text: typeof text === 'object' ? text : clean(text, 300) }),
+    };
+  }
+
+  /** For the built-in plugins (api.core): the room's favourites, history and reminders, read and changed. */
+  coreApi() {
+    return {
+      favorites: () => this.favoritesMsg().favorites,
+      favoriteRemove: (key) => { if (this.favorites.remove(str(key))) this.broadcastFavorites(); },
+      favoriteSeen: (key) => { if (this.favorites.markSeen(str(key))) this.broadcastFavorites(); },
+      history: () => this.history.list(),
+      historyRemove: (key) => { this.history.remove(str(key)); this.broadcastHistory(); },
+      historyClear: (by = 'Couchmate') => { this.history.clear(); this.broadcastHistory(); this.log(`[room] ${by} cleared the history`); },
+      reminders: () => this.reminders.list(),
+      reminderRemove: (key) => {
+        const k = str(key);
+        if (this.reminders.remove(k)) this.broadcastReminders();
+        if (this.state.reminder?.key === k) this.clearReminder(true);
+      },
+      state: () => this.state,
     };
   }
 

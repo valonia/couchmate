@@ -7,7 +7,9 @@
 import { JsonFile } from './util.js';
 import { T } from './i18n.js';
 
-// Built into the apps, but placed by the admin like any plugin entry.
+// Built into the apps, but placed by the admin like any plugin entry. A built-in plugin (core-plugins/home) takes
+// these over: its entries carry the same "core" role, so they keep their place – and older apps keep drawing them
+// themselves.
 const CORE = [
   { core: 'favorites', plugin: null, id: 'favorites', title: { [T]: 'Favorites' }, icon: null },
   { core: 'history', plugin: null, id: 'history', title: { [T]: 'History' }, icon: null },
@@ -15,7 +17,8 @@ const CORE = [
 export const menuKey = (e) => (e.core ? `core/${e.core}` : `${e.plugin}/${e.id}`);
 
 export class MenuLayout {
-  constructor(file) {
+  constructor(file, { coreRoles = () => new Set() } = {}) {
+    this.coreRoles = coreRoles; // roles a built-in plugin provides (its entries replace the apps' own)
     this.store = new JsonFile(file, {}, { delay: 0 });
     const d = this.store.data;
     d.order = Array.isArray(d.order) ? d.order : [];
@@ -23,11 +26,17 @@ export class MenuLayout {
     d.known = d.known && typeof d.known === 'object' ? d.known : {}; // key → { title, plugin } seen before
   }
 
+  /** The apps' own entries that no built-in plugin took over. */
+  core() {
+    const taken = this.coreRoles();
+    return CORE.filter((e) => !taken.has(e.core));
+  }
+
   /** Every entry right now (Favorites, History, plugins), in the saved order. */
   ordered(pluginEntries) {
     this.remember(pluginEntries);
     const pos = new Map(this.store.data.order.map((k, i) => [k, i]));
-    return [...CORE, ...pluginEntries].sort((a, b) => pos.get(menuKey(a)) - pos.get(menuKey(b)));
+    return [...this.core(), ...pluginEntries].sort((a, b) => pos.get(menuKey(a)) - pos.get(menuKey(b)));
   }
 
   /** What the apps get: the visible entries in order. */
@@ -44,7 +53,7 @@ export class MenuLayout {
   remember(pluginEntries) {
     const d = this.store.data;
     let changed = false;
-    for (const e of [...CORE, ...pluginEntries]) {
+    for (const e of [...this.core(), ...pluginEntries]) {
       const k = menuKey(e);
       if (!d.order.includes(k)) { d.order.push(k); changed = true; }
       if (e.core) continue;

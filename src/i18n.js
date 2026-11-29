@@ -132,7 +132,8 @@ export class Translator {
   localize(value, lang) {
     if (Array.isArray(value)) return value.map((v) => this.localize(v, lang));
     if (value && typeof value === 'object') {
-      if (typeof value[T] === 'string') return fillVars(this.translate(value[T], lang), value.vars);
+      // A value filled in can itself be translatable text ("{plugin} · {section}" with section: api.t('Movies')).
+      if (typeof value[T] === 'string') return fillVars(this.translate(value[T], lang), value.vars && this.localize(value.vars, lang));
       const out = {};
       for (const [k, v] of Object.entries(value)) out[k] = this.localize(v, lang);
       return out;

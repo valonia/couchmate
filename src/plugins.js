@@ -69,8 +69,13 @@ export function isNewer(a, b) {
 }
 
 export class PluginHost {
-  constructor({ dir, stateFile, dataDir, cacheDir, room, log = console.log }) {
+  constructor({ dir, coreDir = null, stateFile, dataDir, cacheDir, room, log = console.log }) {
     this.dir = dir;
+    // Built-in plugins that come with the server (core-plugins/): installed by themselves, switched on the first
+    // time, updated with the server (or from GitHub like any plugin) – they can be switched off, not removed.
+    this.coreDir = coreDir;
+    /** What built-in plugins get as api.core (favourites, history, search …) – set by the server. */
+    this.coreApi = null;
     this.stateFile = stateFile;
     this.dataDir = dataDir;
     this.cacheDir = cacheDir;
@@ -101,11 +106,45 @@ export class PluginHost {
   // ------------------------------------------------------------ loading
 
   async loadAll() {
+    this.installCore();
     for (const f of fs.readdirSync(this.dir)) {
       const full = path.join(this.dir, f);
       if (f.startsWith('.') || !fs.statSync(full).isDirectory() || !SAFE_ID.test(f)) continue;
       await this.load(f);
     }
+  }
+
+  /** Copies the built-in plugins into place when they are missing or the server brings a newer version. */
+  installCore() {
+    if (!this.coreDir || !fs.existsSync(this.coreDir)) return;
+    const version = (dir) => { try { return String(JSON.parse(fs.readFileSync(path.join(dir, 'plugin.json'), 'utf8')).version || ''); } catch { return ''; } };
+    const newer = (a, b) => {
+      const x = a.split('.').map(Number), y = b.split('.').map(Number);
+      for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+      return false;
+    };
+    for (const id of fs.readdirSync(this.coreDir)) {
+      const src = path.join(this.coreDir, id);
+      if (!SAFE_ID.test(id) || !fs.statSync(src).isDirectory()) continue;
+      const dest = path.join(this.dir, id);
+      // On until the admin switches it off (then plugins.json says so).
+      if (!this.state[id]) {
+        this.state[id] = { enabled: true, settings: {}, autoUpdate: true };
+        fs.writeFileSync(this.stateFile, JSON.stringify(this.state, null, 1));
+      }
+      const installed = fs.existsSync(path.join(dest, 'plugin.json'));
+      if (installed && !newer(version(src), version(dest))) continue;
+      fs.rmSync(dest, { recursive: true, force: true });
+      fs.cpSync(src, dest, { recursive: true });
+      this.log(`[plugin] ${id}: built-in plugin ${installed ? 'updated to' : 'installed,'} ${version(src)}`);
+    }
+  }
+
+  /** The menu roles the built-in plugins take over from the apps (favorites, history, search), on or off. */
+  coreRoles() {
+    const roles = new Set();
+    for (const p of this.plugins.values()) for (const r of (p.meta?.core && p.meta.provides) || []) roles.add(r);
+    return roles;
   }
 
   readManifest(dir) {
@@ -152,6 +191,9 @@ export class PluginHost {
         needs: needsOf(manifest), // plugins this one builds on
         settings: manifest.settings || [],
         ...(mod.meta || {}),
+        // Built in: only a plugin the server brought along (core-plugins/) counts as one.
+        core: Boolean(manifest.core) && Boolean(this.coreDir) && fs.existsSync(path.join(this.coreDir, id)),
+        provides: Array.isArray(manifest.provides) ? manifest.provides.filter((r) => ['favorites', 'history', 'search'].includes(r)) : [],
       };
       p.setup = mod.default;
       if (typeof p.setup !== 'function') throw new Error('The plugin has no "export default function setup(api)"');
@@ -229,6 +271,10 @@ export class PluginHost {
       /** Passes an upstream response on to the app, with Range support (seeking): api.proxy(req, res, url, extraHeaders). */
       proxy: (req, res, url, headers) => proxy(req, res, url, headers),
       room: this.room,
+      /** Built-in plugins only: the room's favourites, history, reminders and search across all plugins. */
+      core: p.meta?.core ? this.coreApi : undefined,
+      /** Built-in plugins only: the apps fetch this plugin's open views again (e.g. the favourites changed). */
+      viewChanged: () => { if (p.meta?.core) this.coreApi?.viewChanged(p.id); },
     };
     try {
       const cleanup = await p.setup(api);
@@ -476,6 +522,7 @@ export class PluginHost {
   remove(id) {
     const p = this.plugins.get(id);
     if (!p) return false;
+    if (p.meta?.core) throw new Error('A built-in plugin cannot be removed – switch it off instead');
     this.stop(p);
     this.plugins.delete(id);
     fs.rmSync(path.join(this.dir, id), { recursive: true, force: true });
@@ -582,18 +629,33 @@ export class PluginHost {
     for (const e of (Array.isArray(entries) ? entries : []).slice(0, 8)) {
       const id = /^[A-Za-z0-9_-]{1,32}$/.test(str(e?.id)) ? str(e.id) : null;
       if (!id || next.some((x) => x.id === id)) continue;
-      next.push({ plugin: p.id, id, title: text(e.title, 40) || p.meta?.name || p.id, icon: clean(e.icon || src.icon, 4000) || null });
+      const entry = { plugin: p.id, id, title: text(e.title, 40) || p.meta?.name || p.id, icon: clean(e.icon || src.icon, 4000) || null };
+      // A built-in plugin's entry can take a role the apps used to draw themselves – older apps keep doing so.
+      if (p.meta?.core && (p.meta.provides || []).includes(e.core)) entry.core = e.core;
+      next.push(entry);
     }
     const changed = JSON.stringify(next) !== JSON.stringify(p.menuCache || []);
     p.menuCache = next;
     if (changed || announce) this.notify();
   }
 
-  /** Menu entries from every enabled plugin, in install order (the server applies the admin's order). */
+  /**
+   * Menu entries from every enabled plugin, in install order (the server applies the admin's order). The search
+   * entry is not among them – the apps always put it at the top (searchEntry()).
+   */
   menu() {
     const out = [];
-    for (const p of this.plugins.values()) if (p.enabled && p.source) out.push(...(p.menuCache || []));
+    for (const p of this.plugins.values()) if (p.enabled && p.source) out.push(...(p.menuCache || []).filter((e) => e.core !== 'search'));
     return out;
+  }
+
+  /** A built-in plugin's search page, if one is switched on. */
+  searchEntry() {
+    for (const p of this.plugins.values()) {
+      const e = p.enabled && p.source && (p.menuCache || []).find((x) => x.core === 'search');
+      if (e) return e;
+    }
+    return null;
   }
 
   /** Calls a source function with a timeout. */
@@ -774,6 +836,7 @@ export class PluginHost {
       description: p.meta?.description || '',
       requires: p.meta?.requires || null,
       homepage: p.meta?.homepage || null,
+      core: Boolean(p.meta?.core),
       enabled: p.enabled,
       repository: this.repoOf(p),
       needs: (p.meta?.needs || []).map((n) => ({ ...n, installed: this.plugins.has(n.id), enabled: Boolean(this.plugins.get(n.id)?.enabled) })),
