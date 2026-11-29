@@ -685,11 +685,15 @@ export class PluginHost {
     })).filter((s) => s.items.length);
   }
 
-  /** Programmes for a channel guide: [{ title, description, start, end }] (seconds). */
+  /** Programmes for a channel guide: [{ title, description, start, end, recording? }] (seconds). */
   programmes(list, max = 200) {
     const seen = new Set();
     return (Array.isArray(list) ? list : [])
-      .map((e) => ({ title: clean(e?.title, 200), description: clean(e?.description, 1000) || null, start: Math.floor(Number(e?.start)) || 0, end: Math.floor(Number(e?.end)) || 0 }))
+      .map((e) => ({
+        title: clean(e?.title, 200), description: clean(e?.description, 1000) || null, start: Math.floor(Number(e?.start)) || 0, end: Math.floor(Number(e?.end)) || 0,
+        // The plugin records it (shown as "REC" in its guide view).
+        ...(e?.recording === true ? { recording: true } : {}),
+      }))
       .filter((e) => e.title && e.end > e.start && !seen.has(e.start) && seen.add(e.start))
       .sort((a, b) => a.start - b.start)
       .slice(0, max);

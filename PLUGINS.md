@@ -280,7 +280,8 @@ while the user is still moving, `refresh` (s) loads again. These names are also 
 | `channels` | `id` | `[item, …]` – the channels to zap between while `id` plays |
 
 Any other name is passed on as it is. A programme is `{ title, description, start, end }` with times in
-seconds (Unix). At a reminder's start time the server switches everyone to that channel.
+seconds (Unix), and `recording: true` when your plugin records it (bind it in your guide view, e.g. a REC badge).
+At a reminder's start time the server switches everyone to that channel.
 
 The IPTV plugin's [views.mjs](iptv/views.mjs) builds Live TV (groups │ channels │ guide), Movies, Series and
 a series page this way, and the Twitch plugin builds its rows of stream cards.
