@@ -73,7 +73,9 @@ Object.assign(roomApi, room.api());
 // What built-in plugins (core-plugins/) can use: the room's lists, search across all plugins and other plugins' data.
 plugins.coreApi = {
   ...room.coreApi(),
-  search: (q, ctx = { lang: 'en' }) => searchAll(clean(q, 100), ctx),
+  search: (q, ctx = { lang: 'en' }, only = null) => searchAll(clean(q, 100), ctx, only ? String(only) : null),
+  // The plugins that search, in the menu's order – so a search view can show each one's results as they come.
+  searchPlugins: () => searchablePlugins().map((id) => ({ id, name: plugins.plugins.get(id)?.meta?.name || id })),
   data: (pluginId, name, params = {}, ctx = { lang: 'en' }) => (plugins.has(String(pluginId), 'data')
     ? plugins.call(String(pluginId), 'data', [String(name), params, ctx], 30000)
     : Promise.resolve(null)),
@@ -128,9 +130,14 @@ async function localized(res, url, body) {
 const ctxOf = (url) => ({ lang: Translator.normalize(url.searchParams.get('lang')) || 'en' });
 
 /** Search every plugin at once (those that do not answer within 8 s are skipped). */
-async function searchAll(q, ctx) {
+function searchablePlugins() {
+  return [...new Set(plugins.menu().map((m) => m.plugin))].filter((id) => plugins.has(id, 'search'));
+}
+
+/** Every plugin's results – or just [only]'s. */
+async function searchAll(q, ctx, only = null) {
   if (str(q).trim().length < 2) return [];
-  const list = [...new Set(plugins.menu().map((m) => m.plugin))].filter((id) => plugins.has(id, 'search'));
+  const list = searchablePlugins().filter((id) => !only || id === only);
   const results = await Promise.all(list.map(async (id) => {
     try {
       // 15 s: YouTube's searches go through yt-dlp and take a few seconds each.

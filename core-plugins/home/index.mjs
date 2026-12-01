@@ -92,6 +92,50 @@ export default function setup(api) {
 
   // ---------------------------------------------------------------- search
 
+  /** The searching plugins (null on an older server: then one block for all of them). */
+  const searchPlugins = () => (typeof core.searchPlugins === 'function' ? core.searchPlugins() : null);
+
+  // One search per plugin and query, shared by its block and the line above (no plugin is asked twice).
+  const running = new Map();
+  function searchOne(query, ctx, id) {
+    const key = `${ctx?.lang || ''}|${id}|${query}`;
+    const hit = running.get(key);
+    if (hit && Date.now() - hit.t < 60_000) return hit.p;
+    const p = core.search(query, ctx, id).then((r) => r[0] || null, () => null);
+    running.set(key, { t: Date.now(), p });
+    if (running.size > 60) running.delete(running.keys().next().value);
+    return p;
+  }
+
+  /** The rows of one plugin's results (`several`: its name in front of each title). */
+  function rowsOf(r, several, out, max = 6) {
+    let n = 0;
+    for (const s of r?.sections || []) {
+      if (n >= max || !s.items?.length) continue;
+      const title = !s.title ? r.name : several ? t('{plugin} · {section}', { plugin: r.name, section: s.title }) : s.title;
+      out[`s${n}`] = { title, items: s.items.map(asItem), [s.style === 'poster' ? 'poster' : s.style === 'channels' ? 'channels' : 'cards']: true };
+      n++;
+    }
+    return n;
+  }
+
+  /** One plugin's block. */
+  async function pluginSearchData(q, ctx, id) {
+    const query = str(q).trim();
+    if (query.length < 2) return {};
+    const out = {};
+    rowsOf(await searchOne(query, ctx, id), (searchPlugins() || []).length > 1, out);
+    return out;
+  }
+
+  /** The line above the blocks: what to type, "nothing found" once every plugin has answered, or the hint. */
+  async function searchMessage(q, ctx) {
+    const query = str(q).trim();
+    if (query.length < 2) return { message: t('Type at least two characters. Press the microphone on the keyboard to search by voice.') };
+    const all = await Promise.all((searchPlugins() || []).map((p) => searchOne(query, ctx, p.id)));
+    return { message: all.some((r) => r?.sections?.some((s) => s.items?.length)) ? t('Hold OK to add to favorites') : t('No results for "{query}"', { query }) };
+  }
+
   async function searchData(q, ctx) {
     const query = str(q).trim();
     if (query.length < 2) return { message: t('Type at least two characters. Press the microphone on the keyboard to search by voice.') };
@@ -130,7 +174,7 @@ export default function setup(api) {
     async view(id, params) {
       if (id === 'favorites') return favoritesView(t, favoritesData());
       if (id === 'history') return historyView(t, historyData());
-      if (id === 'search') return searchView(t);
+      if (id === 'search') return searchView(t, searchPlugins());
       if (id === 'channel') {
         const f = core.favorites().find((x) => x.key === str(params.key));
         if (!f) return favoritesView(t, favoritesData());
@@ -140,7 +184,8 @@ export default function setup(api) {
     },
 
     async data(name, params, ctx) {
-      if (name === 'search') return searchData(params.q, ctx);
+      if (name === 'search') return params.plugin ? pluginSearchData(params.q, ctx, str(params.plugin)) : searchData(params.q, ctx);
+      if (name === 'search_message') return searchMessage(params.q, ctx);
       // Programmes for favourite channels from several plugins: each plugin answers for its own.
       if (name === 'epg') {
         const ids = str(params.ids).split(',').filter(Boolean);

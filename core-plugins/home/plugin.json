@@ -1,7 +1,7 @@
 {
   "id": "home",
   "name": "Home",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Search, Favorites and History in the apps' menu – drawn by the server, so they change without updating the apps. Built into the server: it can be switched off (the entries disappear), not removed.",
   "main": "index.mjs",
   "core": true,

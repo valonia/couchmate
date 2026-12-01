@@ -259,10 +259,10 @@ export function historyView(t, items) {
 
 // ------------------------------------------------------------------ search
 
-/** One row of results: posters, channels or wide cards. */
-function resultRow(key) {
+/** One row of results: posters, channels or wide cards. [block] keeps the list ids apart between plugins. */
+function resultRow(key, block = '') {
   const s = `item.${key}`;
-  const list = (extra) => ({ type: 'list', id: `search-${key}`, direction: 'horizontal', items: `{{${s}.items}}`, gap: 16, onClick: openOrPlay(), onLongClick: { favorite: '{{item}}' }, ...extra });
+  const list = (extra) => ({ type: 'list', id: `search-${block}${key}`, direction: 'horizontal', items: `{{${s}.items}}`, gap: 16, onClick: openOrPlay(), onLongClick: { favorite: '{{item}}' }, ...extra });
   return {
     type: 'column', when: `{{${s}}}`, children: [
       { type: 'text', text: `{{${s}.title}}`, style: 'headline', size: 20, padding: [28, 0, 0, 10] },
@@ -273,7 +273,32 @@ function resultRow(key) {
   };
 }
 
-export function searchView(t) {
+/**
+ * Search. With [plugins] (the server says which search): a block per plugin, each shown as soon as that plugin
+ * answers – the quick ones (IPTV) do not wait for the slow ones (YouTube). Without: one block for all.
+ */
+export function searchView(t, plugins = null) {
+  if (plugins?.length) {
+    return {
+      type: 'column', state: { q: '' }, view: { noGuide: '' },
+      children: [
+        { type: 'input', state: 'q', placeholder: t('Search everything…'), icon: 'search', autofocus: true, width: '60%' },
+        {
+          type: 'column', data: { name: 'search_message', params: { q: '{{state.q}}' }, delay: 700 },
+          children: [{ type: 'text', text: '{{item.message}}', style: 'faint', size: 14, padding: [28, 6, 0, 8], when: '{{item.message}}' }],
+        },
+        {
+          type: 'column', gap: 22, weight: 1, scroll: true,
+          children: plugins.map((p, i) => ({
+            type: 'column', gap: 22,
+            data: { name: 'search', params: { q: '{{state.q}}', plugin: p.id }, delay: 700 },
+            loading: t('Searching {plugin}…', { plugin: p.name }),
+            children: Array.from({ length: 6 }, (_, n) => resultRow(`s${n}`, `${i}-`)),
+          })),
+        },
+      ],
+    };
+  }
   return {
     type: 'column', state: { q: '' }, view: { noGuide: '' },
     children: [
