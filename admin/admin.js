@@ -308,6 +308,18 @@ function settingField(idPrefix, s, inputs) {
     });
     input = el;
     inputs[s.key] = () => el.value;
+    // The PIN code can be looked at (only here, logged in): the eye shows what it is now.
+    if (s.type === 'secret' && s.revealable && s.isSet) {
+      const shown = h('code', { class: 'revealed', hidden: true });
+      const eye = h('button', { class: 'btn small', type: 'button', onclick: run(async () => {
+        if (!shown.hidden) { shown.hidden = true; shown.textContent = ''; eye.textContent = 'Show current'; return; }
+        const r = await api(`/settings/reveal/${encodeURIComponent(s.key)}`);
+        shown.textContent = r.value;
+        shown.hidden = false;
+        eye.textContent = 'Hide';
+      }) }, 'Show current');
+      input = h('div', { class: 'row' }, el, eye, shown);
+    }
   }
   return h('div', { class: 'field' }, h('label', { for: id }, s.label || s.key), input, s.help && h('div', { class: 'help' }, s.help));
 }
@@ -337,7 +349,7 @@ async function renderSettings(main) {
       go('settings');
     } finally { save.disabled = false; }
   }) }, h('div', { class: 'form' }, groups), h('div', { class: 'savebar' }, save, h('span', { class: 'faint' }, 'Changes apply straight away and are saved on the server.')));
-  fill(main, head('Settings', 'The server\'s own settings. Each plugin has its own settings under Plugins. Secret values are never shown.'), form);
+  fill(main, head('Settings', 'The server\'s own settings. Each plugin has its own settings under Plugins. Secret values stay hidden – only the PIN code can be shown, with Show current.'), form);
 }
 
 // ---------------------------------------------------------------- plugins

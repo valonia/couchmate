@@ -229,6 +229,12 @@ export function createAdmin(ctx) {
 
     // ---- settings
     if (sub === '/settings' && method === 'GET') return json(res, 200, { groups: GROUPS, settings: settings.forAdmin() });
+    // Shows a secret the admin may look at (the PIN code), when the eye next to it is pressed.
+    if (sub.startsWith('/settings/reveal/') && method === 'GET') {
+      const value = settings.reveal(sub.slice('/settings/reveal/'.length));
+      if (value === null) return json(res, 404, { error: 'Not found' });
+      return json(res, 200, { value });
+    }
     if (sub === '/settings' && method === 'PUT') {
       const b = await readJson(req);
       try {

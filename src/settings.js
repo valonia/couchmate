@@ -8,7 +8,7 @@ import { JsonFile } from './util.js';
  */
 export const SCHEMA = [
   // ---- Access
-  { key: 'pin', group: 'access', type: 'secret', def: '', label: 'PIN code',
+  { key: 'pin', group: 'access', type: 'secret', revealable: true, def: '', label: 'PIN code',
     help: 'Everyone enters this in the app to connect. The apps cannot connect until a PIN is set. If you change it, everyone has to enter the new one.' },
   { key: 'serverName', group: 'access', type: 'text', def: 'Couchmate', label: 'Server name', help: 'Shown in the apps and on the download page.' },
 
@@ -55,6 +55,12 @@ export class Settings {
   get(key) {
     const d = SCHEMA.find((s) => s.key === key);
     return key in this.store.data ? this.store.data[key] : d?.def;
+  }
+
+  /** A secret the admin may look at (revealable: true), e.g. the PIN code – null for any other key. */
+  reveal(key) {
+    const d = SCHEMA.find((x) => x.key === key);
+    return d?.type === 'secret' && d.revealable ? String(this.get(key) ?? '') : null;
   }
 
   /** For the admin panel: secrets only say whether they are set. */
