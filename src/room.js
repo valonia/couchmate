@@ -241,12 +241,70 @@ export class Room {
     if (s.media) (s.paused && !s.waiting ? this.play(by) : this.pause(by));
   }
 
-  /** Skips to what the plugin says comes next (a song, the next episode) – false when there is nothing. */
+  /**
+   * The playlist what plays now belongs to (plugins whose player has a queue, e.g. YouTube) – null when there is
+   * none. Kept a minute per item. wait = false: answers at once (null until it has been fetched once).
+   */
+  queue({ wait = true } = {}) {
+    const m = this.state.media;
+    if (!m || m.live || !m.player?.queue || !this.plugins.has(m.plugin, 'data')) return wait ? Promise.resolve(null) : null;
+    const key = `${m.plugin}:${m.id}`;
+    const c = this.queueCache;
+    if (c?.key === key && (c.pending || now() - c.at < 60000)) return wait ? (c.pending || Promise.resolve(c.value)) : c.value;
+    const pending = this.plugins.call(m.plugin, 'data', ['queue', { id: m.id }, { lang: 'en' }], 20000).catch(() => null).then((d) => {
+      const items = (Array.isArray(d?.items) ? d.items.slice(0, 500) : [])
+        .map((it) => { const x = this.plugins.item(m.plugin, it); return x && { ...x, unavailable: Boolean(it.unavailable) }; })
+        .filter(Boolean);
+      const value = items.length > 1 ? { title: str(d?.title) || null, current: str(d?.current) || m.id, items } : null;
+      this.queueCache = { key, at: now(), value };
+      return value;
+    });
+    // Until it is fetched: the playlist we already have, when the new item is in it (no flicker in remotes).
+    const interim = c?.key === key ? c.value : c?.value?.items.some((x) => x.id === m.id) ? { ...c.value, current: m.id } : null;
+    this.queueCache = { key, at: now(), value: interim, pending };
+    return wait ? pending : this.queueCache.value;
+  }
+
+  /** The playable item before (-1) or after (1) the current one in a playlist. */
+  static neighbour(q, dir) {
+    if (!q) return null;
+    let i = q.items.findIndex((x) => x.id === q.current);
+    if (i < 0) return null;
+    for (i += dir; i >= 0 && i < q.items.length; i += dir) if (!q.items[i].unavailable) return q.items[i];
+    return null;
+  }
+
+  /** Plays the one before in the playlist – false when there is none. */
+  async previous(by) {
+    const cur = this.state.media;
+    const prev = Room.neighbour(await this.queue(), -1);
+    if (!prev || this.state.media !== cur) return false;
+    await this.load(by, { plugin: prev.plugin, id: prev.id, meta: prev });
+    return true;
+  }
+
+  /** Plays something picked from the playlist of what plays now. */
+  async playFromQueue(by, id) {
+    const cur = this.state.media;
+    const it = (await this.queue())?.items.find((x) => x.id === str(id) && !x.unavailable);
+    if (!it || this.state.media !== cur) return false;
+    await this.load(by, { plugin: it.plugin, id: it.id, meta: it });
+    return true;
+  }
+
+  /** Skips to what comes next (in the playlist, else what the plugin says, e.g. the next episode) – false when there is nothing. */
   async skip(by) {
     const s = this.state;
     const cur = s.media;
     if (!cur || cur.live) return false;
     if (s.upNext) { this.playUpNext(by); return true; }
+    const q = await this.queue();
+    if (q) {
+      const n = Room.neighbour(q, 1);
+      if (!n || s.media !== cur) return false;
+      await this.load(by, { plugin: n.plugin, id: n.id, meta: n });
+      return true;
+    }
     if (!this.plugins.has(cur.plugin, 'next')) return false;
     const next = this.prepared?.cur === cur
       ? this.prepared.next
@@ -266,7 +324,16 @@ export class Room {
       media: m ? { plugin: m.plugin, id: m.id, title: m.title, subtitle: m.subtitle ?? null, image: m.image ?? null, live: Boolean(m.live), kind: m.kind ?? null } : null,
       position: m ? this.position() : 0,
       duration: m && !m.live ? this.history.durationOf(m) || null : null,
-      canNext: Boolean(m && !m.live && (s.upNext || this.plugins.has(m.plugin, 'next'))),
+      // Previous and next only in a playlist (a YouTube list or Mix).
+      ...(() => {
+        const q = this.queue({ wait: false });
+        const i = q ? q.items.findIndex((x) => x.id === q.current) : -1;
+        return {
+          queue: q ? { title: q.title, count: q.items.length, position: i + 1 } : null,
+          canPrev: Boolean(Room.neighbour(q, -1)),
+          canNext: Boolean(Room.neighbour(q, 1)),
+        };
+      })(),
       changedBy: s.changedBy,
       members: this.members().map((c) => c.name),
     };

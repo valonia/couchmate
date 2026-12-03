@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from homeassistant.components.media_player import (
+    BrowseMedia,
+    MediaClass,
     MediaPlayerEntity,
     MediaPlayerEntityFeature,
     MediaPlayerState,
@@ -9,6 +11,7 @@ from homeassistant.components.media_player import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -44,6 +47,7 @@ class CouchmateRoom(CoordinatorEntity[CouchmateCoordinator], MediaPlayerEntity):
     _attr_has_entity_name = True
     _attr_name = None
     _attr_media_image_remotely_accessible = False
+    _unrecorded_attributes = frozenset({"queue"})
 
     def __init__(self, coordinator: CouchmateCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
@@ -76,8 +80,13 @@ class CouchmateRoom(CoordinatorEntity[CouchmateCoordinator], MediaPlayerEntity):
             f |= MediaPlayerEntityFeature.PLAY | MediaPlayerEntityFeature.PAUSE | MediaPlayerEntityFeature.STOP
             if not self._m.get("live"):
                 f |= MediaPlayerEntityFeature.SEEK
+            # Previous and next only in a playlist (the server says when).
+            if self._d.get("canPrev"):
+                f |= MediaPlayerEntityFeature.PREVIOUS_TRACK
             if self._d.get("canNext"):
                 f |= MediaPlayerEntityFeature.NEXT_TRACK
+            if self.coordinator.queue:
+                f |= MediaPlayerEntityFeature.BROWSE_MEDIA | MediaPlayerEntityFeature.PLAY_MEDIA
         return f
 
     @property
@@ -129,8 +138,9 @@ class CouchmateRoom(CoordinatorEntity[CouchmateCoordinator], MediaPlayerEntity):
     def media_content_type(self) -> str | None:
         if not self._m:
             return None
-        if self._m.get("plugin", "").endswith("youtube") and not self._m.get("kind"):
-            return MediaType.VIDEO
+        # A playlist (YouTube list or Mix, songs): shown as music, so cards show the artist.
+        if self._d.get("queue"):
+            return MediaType.MUSIC
         return KIND.get(self._m.get("kind") or "", MediaType.VIDEO)
 
     @property
@@ -151,9 +161,30 @@ class CouchmateRoom(CoordinatorEntity[CouchmateCoordinator], MediaPlayerEntity):
         return self._pos_at if self.media_position is not None else None
 
     @property
+    def media_playlist(self) -> str | None:
+        q = self._d.get("queue")
+        return q.get("title") if q else None
+
+    @property
     def extra_state_attributes(self) -> dict:
-        return {"plugin": self._m.get("plugin") if self._m else None, "live": bool(self._m and self._m.get("live")),
-                "viewers": self._d.get("members", []), "changed_by": self._d.get("changedBy")}
+        q = self.coordinator.queue
+        info = self._d.get("queue") or {}
+        api = self.coordinator.api
+        return {
+            "plugin": self._m.get("plugin") if self._m else None,
+            "live": bool(self._m and self._m.get("live")),
+            "viewers": self._d.get("members", []),
+            "changed_by": self._d.get("changedBy"),
+            "queue_title": info.get("title"),
+            "queue_position": info.get("position"),
+            "queue_count": info.get("count"),
+            # The playlist, for the queue card (not kept in the history).
+            "queue": [
+                {"id": it["id"], "title": it.get("title"), "subtitle": it.get("subtitle"), "image": api.image_url(it.get("image")),
+                 "unavailable": bool(it.get("unavailable")), "current": it["id"] == (self._m or {}).get("id")}
+                for it in (q or {}).get("items", [])
+            ] if q else [],
+        }
 
     def _update_position(self) -> None:
         self._pos_at = dt_util.utcnow()
@@ -181,6 +212,37 @@ class CouchmateRoom(CoordinatorEntity[CouchmateCoordinator], MediaPlayerEntity):
 
     async def async_media_next_track(self) -> None:
         await self._act("next")
+
+    async def async_media_previous_track(self) -> None:
+        await self._act("previous")
+
+    async def async_play_media(self, media_type: str, media_id: str, **kwargs) -> None:
+        """Plays something from the playlist of what plays now."""
+        r = await self.coordinator.api.control("play_item", id=media_id)
+        if not r.get("ok"):
+            raise HomeAssistantError("It is not in the playlist any more")
+        await self.coordinator.async_request_refresh()
+
+    async def async_browse_media(self, media_content_type: str | None = None, media_content_id: str | None = None) -> BrowseMedia:
+        """The playlist of what plays now, to pick from."""
+        q = self.coordinator.queue
+        if not q:
+            raise HomeAssistantError("Nothing with a playlist is playing")
+        api = self.coordinator.api
+        current = (self._m or {}).get("id")
+        children = [
+            BrowseMedia(
+                media_class=MediaClass.VIDEO, media_content_id=it["id"], media_content_type=MediaType.VIDEO,
+                title=("▶ " if it["id"] == current else "") + (it.get("title") or it["id"]),
+                can_play=not it.get("unavailable"), can_expand=False, thumbnail=api.image_url(it.get("image")),
+            )
+            for it in q.get("items", [])
+        ]
+        return BrowseMedia(
+            media_class=MediaClass.PLAYLIST, media_content_id="queue", media_content_type=MediaType.PLAYLIST,
+            title=q.get("title") or "Spellista", can_play=False, can_expand=True, children=children,
+            children_media_class=MediaClass.VIDEO,
+        )
 
     async def async_media_seek(self, position: float) -> None:
         await self._act("seek", position=position)

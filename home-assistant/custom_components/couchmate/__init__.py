@@ -23,9 +23,24 @@ class CouchmateCoordinator(DataUpdateCoordinator[dict]):
         super().__init__(hass, _LOGGER, config_entry=entry, name=DOMAIN, update_interval=timedelta(seconds=SCAN_SECONDS))
         self.api = api
 
+    queue: dict | None = None
+    _queue_key: tuple | None = None
+
     async def _async_update_data(self) -> dict:
         try:
-            return await self.api.now()
+            now = await self.api.now()
+            # The playlist: fetched again when what plays (or the list) changes.
+            m, q = now.get("media"), now.get("queue")
+            key = (m.get("plugin"), m.get("id"), q.get("title"), q.get("count")) if m and q else None
+            if key is None:
+                self.queue, self._queue_key = None, None
+            elif key != self._queue_key:
+                try:
+                    self.queue = await self.api.queue()
+                    self._queue_key = key
+                except CouchmateError:
+                    pass
+            return now
         except CouchmateAuthError as e:
             raise ConfigEntryAuthFailed(str(e)) from e
         except CouchmateError as e:

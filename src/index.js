@@ -239,6 +239,8 @@ const server = http.createServer(async (req, res) => {
         case 'pause': room.pause(by); break;
         case 'toggle': room.toggle(by); break;
         case 'next': ok = await room.skip(by); break;
+        case 'previous': ok = await room.previous(by); break;
+        case 'play_item': ok = await room.playFromQueue(by, b.id); break;
         case 'stop': room.stop(by); break;
         case 'seek': room.seek(by, b.position); break;
         default: return json(res, 400, { error: 'Unknown action' });
@@ -247,6 +249,8 @@ const server = http.createServer(async (req, res) => {
     }
     // What plays now, with the position worked out on the server – for remotes that only poll.
     if (p === '/api/now') return localized(res, url, room.now());
+    // The playlist of what plays now (null when there is none).
+    if (p === '/api/queue') return localized(res, url, await room.queue());
     // Get an item's stream ready in the background (e.g. the one focused in the queue), so it starts quickly
     // if it is picked: /api/prepare/<plugin>?id=<id>. Answers at once.
     if ((m = p.match(/^\/api\/prepare\/([a-z0-9_-]{1,64})$/))) {

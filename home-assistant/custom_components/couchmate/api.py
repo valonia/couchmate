@@ -41,6 +41,9 @@ class CouchmateApi:
     async def now(self) -> dict:
         return await self._request("GET", "/api/now?lang=sv")
 
+    async def queue(self) -> dict | None:
+        return await self._request("GET", "/api/queue?lang=sv")
+
     async def control(self, action: str, **extra: Any) -> dict:
         return await self._request("POST", "/api/control", {"action": action, "by": "Home Assistant", **extra})
 
