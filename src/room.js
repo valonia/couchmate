@@ -236,6 +236,42 @@ export class Room {
     }
   }
 
+  toggle(by) {
+    const s = this.state;
+    if (s.media) (s.paused && !s.waiting ? this.play(by) : this.pause(by));
+  }
+
+  /** Skips to what the plugin says comes next (a song, the next episode) – false when there is nothing. */
+  async skip(by) {
+    const s = this.state;
+    const cur = s.media;
+    if (!cur || cur.live) return false;
+    if (s.upNext) { this.playUpNext(by); return true; }
+    if (!this.plugins.has(cur.plugin, 'next')) return false;
+    const next = this.prepared?.cur === cur
+      ? this.prepared.next
+      : this.plugins.item(cur.plugin, await this.plugins.call(cur.plugin, 'next', [cur.id], 15000).catch(() => null));
+    if (!next || s.media !== cur) return false;
+    await this.load(by, { plugin: next.plugin, id: next.id, meta: next });
+    return true;
+  }
+
+  /** What plays now, for remotes: title, picture, whether it plays, where it is and how long it is. */
+  now() {
+    const s = this.state;
+    const m = s.media;
+    return {
+      playing: Boolean(m && !s.paused && !s.waiting),
+      waiting: s.waiting,
+      media: m ? { plugin: m.plugin, id: m.id, title: m.title, subtitle: m.subtitle ?? null, image: m.image ?? null, live: Boolean(m.live), kind: m.kind ?? null } : null,
+      position: m ? this.position() : 0,
+      duration: m && !m.live ? this.history.durationOf(m) || null : null,
+      canNext: Boolean(m && !m.live && (s.upNext || this.plugins.has(m.plugin, 'next'))),
+      changedBy: s.changedBy,
+      members: this.members().map((c) => c.name),
+    };
+  }
+
   /** Nobody has had an app open for a minute: pause where it is, so nothing plays on (or moves on to the next
    *  episode or song) for an empty room, and everyone comes back to where they stopped. Live TV is left alone –
    *  there is nothing to come back to there. */
@@ -340,9 +376,7 @@ export class Room {
         break;
       }
 
-      case 'toggle':
-        if (s.media) (s.paused && !s.waiting ? this.play(c.name) : this.pause(c.name));
-        break;
+      case 'toggle': this.toggle(c.name); break;
       case 'play': this.play(c.name); break;
       case 'pause': this.pause(c.name); break;
       case 'seek': this.seek(c.name, msg.position); break;

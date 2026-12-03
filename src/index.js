@@ -229,6 +229,24 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/favorites') return json(res, 200, favorites.list());
     if (p === '/api/reminders') return json(res, 200, reminders.list());
     if (p === '/api/state') return localized(res, url, { state: room.state, members: room.members() });
+    // Remote control without joining the room (e.g. Home Assistant): play, pause, toggle, next, stop, seek.
+    if (p === '/api/control' && req.method === 'POST') {
+      const b = await readJson(req, 2000);
+      const by = clean(b.by, 40) || 'Home Assistant';
+      let ok = true;
+      switch (str(b.action)) {
+        case 'play': room.play(by); break;
+        case 'pause': room.pause(by); break;
+        case 'toggle': room.toggle(by); break;
+        case 'next': ok = await room.skip(by); break;
+        case 'stop': room.stop(by); break;
+        case 'seek': room.seek(by, b.position); break;
+        default: return json(res, 400, { error: 'Unknown action' });
+      }
+      return json(res, 200, { ok });
+    }
+    // What plays now, with the position worked out on the server – for remotes that only poll.
+    if (p === '/api/now') return localized(res, url, room.now());
     // Get an item's stream ready in the background (e.g. the one focused in the queue), so it starts quickly
     // if it is picked: /api/prepare/<plugin>?id=<id>. Answers at once.
     if ((m = p.match(/^\/api\/prepare\/([a-z0-9_-]{1,64})$/))) {

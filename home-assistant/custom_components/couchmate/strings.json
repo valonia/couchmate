@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Couchmate",
+        "description": "The address of your Couchmate server and the room's PIN code.",
+        "data": { "url": "Server address", "pin": "PIN code" }
+      }
+    },
+    "error": { "cannot_connect": "Could not reach the server", "invalid_auth": "Wrong PIN code" },
+    "abort": { "already_configured": "This server is already added" }
+  }
+}
