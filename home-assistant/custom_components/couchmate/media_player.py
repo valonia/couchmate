@@ -13,9 +13,25 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
+import re
 
 from . import CouchmateCoordinator
 from .const import DOMAIN
+
+EPISODE = re.compile(r"\bS(\d{1,3})\s*E(\d{1,4})\b", re.I)
+
+
+def episode_info(m: dict) -> tuple[int | None, int | None, str | None]:
+    """Season, episode and the episode's own name from a subtitle like "S21E03 · EN - NCIS (2003) - S21E03 - Lifeline"."""
+    sub = (m.get("subtitle") or "").strip()
+    hit = EPISODE.search(sub)
+    season, episode = (int(hit.group(1)), int(hit.group(2))) if hit else (None, None)
+    name = sub.split(" - ")[-1] if " - " in sub else sub.split("·")[-1]
+    name = EPISODE.sub("", name).strip(" ·-") or None
+    if name and m.get("title") and name.lower() == str(m["title"]).lower():
+        name = None
+    return season, episode, name
+
 
 KIND = {"movie": MediaType.MOVIE, "episode": MediaType.TVSHOW, "channel": MediaType.CHANNEL, "song": MediaType.MUSIC, "music": MediaType.MUSIC}
 
@@ -65,12 +81,45 @@ class CouchmateRoom(CoordinatorEntity[CouchmateCoordinator], MediaPlayerEntity):
         return f
 
     @property
+    def _episode(self) -> bool:
+        return bool(self._m and self._m.get("kind") == "episode")
+
+    @property
     def media_title(self) -> str | None:
-        return self._m.get("title") if self._m else None
+        if not self._m:
+            return None
+        if self._episode:
+            season, episode, name = episode_info(self._m)
+            if name:
+                return name
+            if season is not None:
+                return f"S{season:02d}E{episode:02d}"
+        return self._m.get("title")
+
+    @property
+    def media_series_title(self) -> str | None:
+        return self._m.get("title") if self._episode else None
+
+    @property
+    def media_season(self) -> str | None:
+        return str(episode_info(self._m)[0]) if self._episode and episode_info(self._m)[0] is not None else None
+
+    @property
+    def media_episode(self) -> str | None:
+        return str(episode_info(self._m)[1]) if self._episode and episode_info(self._m)[1] is not None else None
 
     @property
     def media_artist(self) -> str | None:
-        return self._m.get("subtitle") if self._m else None
+        if not self._m:
+            return None
+        if self._episode:
+            season, episode, _ = episode_info(self._m)
+            return f"{self._m.get('title')} · S{season}E{episode}" if season is not None else self._m.get("title")
+        return self._m.get("subtitle")
+
+    @property
+    def media_channel(self) -> str | None:
+        return self._m.get("title") if self._m and self._m.get("live") else None
 
     @property
     def media_content_id(self) -> str | None:
