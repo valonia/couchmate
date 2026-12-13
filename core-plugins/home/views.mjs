@@ -8,6 +8,9 @@ const openOrPlay = (path = 'item') => ({
   else: { play: `{{${path}}}` },
 });
 
+/** Padding inside horizontal rows [start, top, end, bottom]: room for the focus frame, and the first card lines up with the titles (start 12, like the other plugins' rows). */
+const ROW_PAD = [12, 10, 12, 10];
+
 const header = (title, sub, extra = []) => ({
   type: 'row', align: 'center', padding: [12, 0, 0, 14], children: [
     { type: 'text', text: title, style: 'title', size: 24 },
@@ -18,7 +21,7 @@ const header = (title, sub, extra = []) => ({
 });
 
 const sectionTitle = (title, count) => ({
-  type: 'row', padding: [12, 0, 0, 10], children: [
+  type: 'row', padding: [12, 0, 0, 0], children: [
     { type: 'text', text: title, style: 'headline', size: 20 },
     count !== undefined && { type: 'text', text: `  ${count}`, style: 'faint', size: 20 },
   ].filter(Boolean),
@@ -83,7 +86,7 @@ export function favoritesView(t, d) {
   const sections = [];
   if (d.reminders.length) {
     sections.push(favRow({ title: t('Reminders'), items: d.reminders }, {
-      type: 'list', id: 'fav-reminders', direction: 'horizontal', items: d.reminders, focus: 'card', itemWidth: 380, itemHeight: 84, gap: 16,
+      type: 'list', id: 'fav-reminders', direction: 'horizontal', items: d.reminders, padding: ROW_PAD, focus: 'card', itemWidth: 380, itemHeight: 84, gap: 16,
       onClick: { play: '{{item.channel}}' },
       onLongClick: { call: 'reminder_remove', params: { key: '{{item.key}}' } },
       item: {
@@ -103,7 +106,7 @@ export function favoritesView(t, d) {
   }
   for (const g of d.guide) {
     sections.push(favRow(g, {
-      type: 'list', id: `fav-${g.id}`, direction: 'horizontal', items: g.items, focus: 'card', itemWidth: 380, itemHeight: 96, gap: 16,
+      type: 'list', id: `fav-${g.id}`, direction: 'horizontal', items: g.items, padding: ROW_PAD, focus: 'card', itemWidth: 380, itemHeight: 96, gap: 16,
       enrich: { name: 'epg', as: 'programs', refresh: 180 },
       onClick: { play: '{{item}}' },
       onLongClick: { open: 'channel', params: { key: '{{item.key}}' } },
@@ -112,7 +115,7 @@ export function favoritesView(t, d) {
   }
   for (const g of d.posters) {
     sections.push(favRow(g, {
-      type: 'list', id: `fav-${g.id}`, direction: 'horizontal', items: g.items, focus: 'poster', itemWidth: 128, aspect: 0.667, gap: 16,
+      type: 'list', id: `fav-${g.id}`, direction: 'horizontal', items: g.items, padding: ROW_PAD, focus: 'poster', itemWidth: 128, aspect: 0.667, gap: 16,
       label: '{{item.title}}', sublabel: '{{item.$newLabel}}',
       onClick: openOrPlay(), onLongClick: { favorite: '{{item}}' },
       item: posterCard,
@@ -120,7 +123,7 @@ export function favoritesView(t, d) {
   }
   for (const g of d.cards) {
     sections.push(favRow(g, {
-      type: 'list', id: `fav-${g.id}`, direction: 'horizontal', items: g.items, focus: 'card', itemWidth: 300, gap: 16,
+      type: 'list', id: `fav-${g.id}`, direction: 'horizontal', items: g.items, padding: ROW_PAD, focus: 'card', itemWidth: 300, gap: 16,
       onClick: openOrPlay(), onLongClick: { favorite: '{{item}}' },
       item: wideCard,
     }));
@@ -262,10 +265,10 @@ export function historyView(t, items) {
 /** One row of results: posters, channels or wide cards. [block] keeps the list ids apart between plugins. */
 function resultRow(key, block = '') {
   const s = `item.${key}`;
-  const list = (extra) => ({ type: 'list', id: `search-${block}${key}`, direction: 'horizontal', items: `{{${s}.items}}`, gap: 16, onClick: openOrPlay(), onLongClick: { favorite: '{{item}}' }, ...extra });
+  const list = (extra) => ({ type: 'list', id: `search-${block}${key}`, direction: 'horizontal', items: `{{${s}.items}}`, gap: 16, padding: ROW_PAD, onClick: openOrPlay(), onLongClick: { favorite: '{{item}}' }, ...extra });
   return {
     type: 'column', when: `{{${s}}}`, children: [
-      { type: 'text', text: `{{${s}.title}}`, style: 'headline', size: 20, padding: [28, 0, 0, 10] },
+      { type: 'text', text: `{{${s}.title}}`, style: 'headline', size: 20, padding: [12, 0, 0, 0] },
       { ...list({ focus: 'poster', itemWidth: 128, aspect: 0.667, label: '{{item.title}}', item: posterCard }), when: `{{${s}.poster}}` },
       { ...list({ focus: 'card', itemWidth: 300, itemHeight: 84, item: { ...channelCard, children: channelCard.children.slice(0, 3) } }), when: `{{${s}.channels}}` },
       { ...list({ focus: 'card', itemWidth: 280, item: wideCard }), when: `{{${s}.cards}}` },
@@ -285,7 +288,7 @@ export function searchView(t, plugins = null) {
         { type: 'input', state: 'q', placeholder: t('Search everything…'), icon: 'search', autofocus: true, width: '60%' },
         {
           type: 'column', data: { name: 'search_message', params: { q: '{{state.q}}' }, delay: 700 },
-          children: [{ type: 'text', text: '{{item.message}}', style: 'faint', size: 14, padding: [28, 6, 0, 8], when: '{{item.message}}' }],
+          children: [{ type: 'text', text: '{{item.message}}', style: 'faint', size: 14, padding: [12, 6, 0, 8], when: '{{item.message}}' }],
         },
         {
           type: 'column', gap: 22, weight: 1, scroll: true,
@@ -307,7 +310,7 @@ export function searchView(t, plugins = null) {
         type: 'column', weight: 1, data: { name: 'search', params: { q: '{{state.q}}' }, delay: 700 },
         loading: t('Searching…'),
         children: [
-          { type: 'text', text: '{{item.message}}', style: 'faint', size: 14, padding: [28, 6, 0, 8], when: '{{item.message}}' },
+          { type: 'text', text: '{{item.message}}', style: 'faint', size: 14, padding: [12, 6, 0, 8], when: '{{item.message}}' },
           { type: 'column', gap: 22, weight: 1, scroll: true, children: Array.from({ length: 12 }, (_, i) => resultRow(`s${i}`)) },
         ],
       },
